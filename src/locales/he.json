@@ -1,0 +1,37 @@
+{
+  "header": {
+    "site_title": "האתר של יצחק הראל",
+    "site_subtitle": "yk.harel.2@gmail.com",
+    "nav_home": "עמוד ראשי",
+    "nav_about": "אודות",
+    "nav_contact": "יצירת קשר"
+  },
+  "footer": {
+    "contact": "צור קשר",
+    "copyright": "כל הזכויות שמורות"
+  },
+  "pages": {
+    "home": {
+      "title": "ברוכים הבאים לאתר",
+      "description": "כאן תוכלו למצוא מגוון חומרים ומקורות"
+    },
+    "about": {
+      "title": "אודות",
+      "content": "תוכן דף אודות"
+    },
+    "contact": {
+      "title": "יצירת קשר",
+      "content": "תוכן דף יצירת קשר"
+    }
+  },
+  "admin": {
+    "dashboard": "ממשק ניהול",
+    "files": "קבצים",
+    "upload": "העלאה",
+    "categories": "מחלקות",
+    "texts": "טקסטים",
+    "statistics": "נתונים",
+    "settings": "הגדרות",
+    "logout": "יציאה"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "header": {
+    "site_title": "Yitzchak Harel's Website",
+    "site_subtitle": "yk.harel.2@gmail.com",
+    "nav_home": "Home",
+    "nav_about": "About",
+    "nav_contact": "Contact"
+  },
+  "footer": {
+    "contact": "Contact",
+    "copyright": "All rights reserved"
+  },
+  "pages": {
+    "home": {
+      "title": "Welcome to the Website",
+      "description": "Here you can find various materials and sources"
+    },
+    "about": {
+      "title": "About",
+      "content": "About page content"
+    },
+    "contact": {
+      "title": "Contact",
+      "content": "Contact page content"
+    }
+  },
+  "admin": {
+    "dashboard": "Admin Dashboard",
+    "files": "Files",
+    "upload": "Upload",
+    "categories": "Categories",
+    "texts": "Texts",
+    "statistics": "Statistics",
+    "settings": "Settings",
+    "logout": "Logout"
+  }
+}
