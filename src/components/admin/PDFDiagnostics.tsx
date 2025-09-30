@@ -4,7 +4,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Progress } from '@/components/ui/progress';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, doc, getDoc, collection, query, where, getDocs, addDoc, orderBy } from 'firebase/firestore';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { app } from '@/lib/firebase';
 import { toast } from '@/components/ui/use-toast';
 import { PDFDocument } from 'pdf-lib';
 
@@ -25,6 +27,8 @@ const PDFDiagnostics: React.FC = () => {
   const [fixing, setFixing] = useState(false);
   const [progress, setProgress] = useState(0);
   const [status, setStatus] = useState('');
+  const db = getFirestore(app);
+  const storage = getStorage(app);
 
   const diagnoseFile = async () => {
     if (!fileId.trim()) {
@@ -37,15 +41,11 @@ const PDFDiagnostics: React.FC = () => {
     
     try {
       // Get file info
-      const { data: fileData, error: fileError } = await supabase
-        .from('files')
-        .select('*')
-        .eq('id', fileId)
-        .single();
-
-      if (fileError || !fileData) {
+      const fileDoc = await getDoc(doc(db, 'files', fileId));
+      if (!fileDoc.exists()) {
         throw new Error('קובץ לא נמצא');
       }
+      const fileData = fileDoc.data();
 
       // Get original PDF to count pages
       const response = await fetch(fileData.url);
@@ -54,13 +54,10 @@ const PDFDiagnostics: React.FC = () => {
       const originalPages = pdfDoc.getPageCount();
 
       // Get stored pages
-      const { data: pages, error: pagesError } = await supabase
-        .from('pages')
-        .select('*')
-        .eq('file_id', fileId)
-        .order('page_number');
-
-      if (pagesError) throw pagesError;
+      const pagesCollection = collection(db, 'pages');
+      const q = query(pagesCollection, where('file_id', '==', fileId), orderBy('page_number'));
+      const querySnapshot = await getDocs(q);
+      const pages = querySnapshot.docs.map(doc => doc.data());
 
       const storedPageNumbers = pages?.map(p => p.page_number) || [];
       const allPages = Array.from({ length: originalPages }, (_, i) => i + 1);
@@ -112,11 +109,11 @@ const PDFDiagnostics: React.FC = () => {
 
     try {
       // Get file data
-      const { data: fileData } = await supabase
-        .from('files')
-        .select('*')
-        .eq('id', result.fileId)
-        .single();
+      const fileDoc = await getDoc(doc(db, 'files', result.fileId));
+      if (!fileDoc.exists()) {
+        throw new Error('קובץ לא נמצא');
+      }
+      const fileData = fileDoc.data();
 
       // Load original PDF
       const response = await fetch(fileData.url);
@@ -140,30 +137,22 @@ const PDFDiagnostics: React.FC = () => {
           const pageBlob = new Blob([pdfBytes], { type: 'application/pdf' });
 
           const pagePath = `${result.fileId}/page-${pageNumber}.pdf`;
+          const storageRef = ref(storage, pagePath);
 
           // Upload page
-          const { error: uploadError } = await supabase.storage
-            .from('pdfs')
-            .upload(pagePath, pageBlob, { upsert: true });
-
-          if (uploadError) throw uploadError;
+          await uploadBytes(storageRef, pageBlob);
 
           // Get public URL
-          const { data: { publicUrl } } = supabase.storage
-            .from('pdfs')
-            .getPublicUrl(pagePath);
+          const publicUrl = await getDownloadURL(storageRef);
 
           // Insert page record
-          const { error: insertError } = await supabase
-            .from('pages')
-            .insert({
-              file_id: result.fileId,
-              page_number: pageNumber,
-              url: publicUrl,
-              chapter_name: null
-            });
-
-          if (insertError) throw insertError;
+          const pagesCollection = collection(db, 'pages');
+          await addDoc(pagesCollection, {
+            file_id: result.fileId,
+            page_number: pageNumber,
+            url: publicUrl,
+            chapter_name: null
+          });
 
           processed++;
         } catch (error) {

@@ -4,7 +4,9 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Trash2, Eye, Edit } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, getDocs, query, orderBy, doc, deleteDoc } from 'firebase/firestore';
+import { getStorage, ref, deleteObject } from 'firebase/storage';
+import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import CopyFullFileLinkButton from './CopyFullFileLinkButton';
 import EditFileForm from './EditFileForm';
@@ -34,6 +36,8 @@ const FileList: React.FC<FileListProps> = ({ onEditChapters, onEditFile }) => {
   const [editingFile, setEditingFile] = useState<FileItem | null>(null);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
   const { toast } = useToast();
+  const db = getFirestore(app);
+  const storage = getStorage(app);
 
   useEffect(() => {
     fetchFiles();
@@ -41,13 +45,10 @@ const FileList: React.FC<FileListProps> = ({ onEditChapters, onEditFile }) => {
 
   const fetchFiles = async () => {
     try {
-      const { data, error } = await supabase
-        .from('files')
-        .select('*')
-        .order('sort_order', { ascending: true, nullsLast: true })
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
+      const filesCollection = collection(db, 'files');
+      const q = query(filesCollection, orderBy('created_at', 'desc'));
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as FileItem[];
       
       const processedFiles = (data || []).map(file => ({
         ...file,
@@ -88,22 +89,13 @@ const FileList: React.FC<FileListProps> = ({ onEditChapters, onEditFile }) => {
     try {
       // Delete file from storage
       if (filePath) {
-        const { error: storageError } = await supabase.storage
-          .from('pdfs')
-          .remove([filePath]);
-        
-        if (storageError) {
-          console.warn('Error deleting file from storage:', storageError);
-        }
+        const fileRef = ref(storage, filePath);
+        await deleteObject(fileRef);
       }
       
       // Delete file record from database
-      const { error } = await supabase
-        .from('files')
-        .delete()
-        .eq('id', id);
-      
-      if (error) throw error;
+      const fileDoc = doc(db, 'files', id);
+      await deleteDoc(fileDoc);
       
       setFiles(files.filter(file => file.id !== id));
       toast({ 

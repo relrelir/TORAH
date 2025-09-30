@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, getDocs, orderBy, query } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 
 export interface Category {
   id: string;
@@ -11,6 +12,8 @@ export interface Category {
   updated_at: string;
 }
 
+const db = getFirestore(app);
+
 export const useCategories = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
@@ -21,48 +24,37 @@ export const useCategories = () => {
       setLoading(true);
       setError(null);
       
-      const { data, error } = await supabase
-        .from('categories')
-        .select('*')
-        .order('name', { ascending: true });
-
-      if (error) {
-        if (error.code === 'PGRST116' || error.message.includes('does not exist')) {
-          console.log('Categories table does not exist, using empty array');
-          setCategories([]);
-          return;
-        }
-        throw error;
-      }
+      const categoriesCollection = collection(db, 'categories');
+      const q = query(categoriesCollection, orderBy('name', 'asc'));
+      const querySnapshot = await getDocs(q);
       
-      // Ensure data is always an array
-      const safeData = Array.isArray(data) ? data : [];
-      setCategories(safeData);
+      const categoriesData = querySnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data()
+      })) as Category[];
+
+      setCategories(categoriesData);
     } catch (err: any) {
-      console.log('Categories not available, using empty array');
+      console.error("Error fetching categories from Firestore:", err);
       setCategories([]);
-      setError(null);
+      setError("Failed to load categories.");
     } finally {
       setLoading(false);
     }
   }, []);
 
   const getCategoryBySlug = useCallback((slug: string) => {
-    const safeCategories = Array.isArray(categories) ? categories : [];
-    return safeCategories.find(cat => cat.slug === slug);
+    return categories.find(cat => cat.slug === slug);
   }, [categories]);
 
   const getActiveCategories = useCallback(() => {
-    const safeCategories = Array.isArray(categories) ? categories : [];
-    return safeCategories.filter(cat => cat.is_active);
+    return categories.filter(cat => cat.is_active);
   }, [categories]);
 
-  useEffect(() => {
-    fetchCategories();
-  }, [fetchCategories]);
+
 
   return {
-    categories: Array.isArray(categories) ? categories : [],
+    categories,
     loading,
     error,
     fetchCategories,

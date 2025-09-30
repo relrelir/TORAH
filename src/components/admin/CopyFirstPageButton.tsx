@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Copy, CheckCircle, Loader2 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, query, where, orderBy, limit, getDocs } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 
 interface CopyFirstPageButtonProps {
   fileId: string;
@@ -13,21 +14,18 @@ const CopyFirstPageButton: React.FC<CopyFirstPageButtonProps> = ({ fileId, class
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState(false);
   const { toast } = useToast();
+  const db = getFirestore(app);
 
   const handleClick = async () => {
     if (!fileId) return;
 
     setLoading(true);
     try {
-      // Get first page for this file - using correct column name 'page_number'
-      const { data: pages, error } = await supabase
-        .from('pages')
-        .select('id')
-        .eq('file_id', fileId)
-        .order('page_number', { ascending: true })
-        .limit(1);
-
-      if (error) throw error;
+      // Get first page for this file
+      const pagesCollection = collection(db, 'pages');
+      const q = query(pagesCollection, where('file_id', '==', fileId), orderBy('page_number', 'asc'), limit(1));
+      const querySnapshot = await getDocs(q);
+      const pages = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
       if (!pages || pages.length === 0) {
         toast({

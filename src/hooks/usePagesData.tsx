@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useState, useEffect, useCallback } from 'react';
+import { getFirestore, collection, getDocs, doc, getDoc, query, where, orderBy } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 
 interface Page {
   id: string;
@@ -12,70 +13,60 @@ interface Page {
   created_at: string;
 }
 
-interface FileWithChapters {
-  id: string;
-  chapters?: any;
+interface Chapter {
+  name: string;
+  page: number;
 }
+
+const db = getFirestore(app);
 
 export const usePagesData = (fileId: string) => {
   const [pages, setPages] = useState<Page[]>([]);
+  const [chapters, setChapters] = useState<Chapter[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchPages = async () => {
+  const fetchPages = useCallback(async () => {
     if (!fileId) {
       setLoading(false);
       return;
     }
 
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
+      const pagesCollection = collection(db, 'pages');
+      const q = query(pagesCollection, where('file_id', '==', fileId), orderBy('page_number'));
+      const pagesSnapshot = await getDocs(q);
+      const pagesData = pagesSnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Page[];
+
+      const fileDocRef = doc(db, 'files', fileId);
+      const fileDoc = await getDoc(fileDocRef);
       
-      // Fetch pages from pages table
-      const { data: pagesData, error: pagesError } = await supabase
-        .from('pages')
-        .select('*')
-        .eq('file_id', fileId)
-        .order('page_number');
-
-      if (pagesError) {
-        throw pagesError;
-      }
-
-      // Fetch chapters from files table
-      const { data: fileData, error: fileError } = await supabase
-        .from('files')
-        .select('id, chapters')
-        .eq('id', fileId)
-        .single();
-
-      if (fileError) {
-        console.warn('Could not fetch file chapters:', fileError);
-      }
-
-      let chapters: Array<{name: string; page: number}> = [];
-      if (fileData?.chapters) {
-        try {
-          chapters = typeof fileData.chapters === 'string' 
-            ? JSON.parse(fileData.chapters)
-            : fileData.chapters;
-        } catch (e) {
-          console.warn('Could not parse chapters:', e);
+      let fetchedChapters: Chapter[] = [];
+      if (fileDoc.exists()) {
+        const fileData = fileDoc.data();
+        if (fileData.chapters) {
+          try {
+            fetchedChapters = typeof fileData.chapters === 'string' 
+              ? JSON.parse(fileData.chapters)
+              : fileData.chapters;
+          } catch (e) {
+            console.warn('Could not parse chapters:', e);
+          }
         }
+      } else {
+        console.warn('Could not fetch file chapters: File document does not exist.');
       }
+      setChapters(fetchedChapters);
 
-      // Merge chapter names into pages based on page numbers
-      const pagesWithChapters = (pagesData || []).map(page => {
-        const matchingChapter = chapters.find(ch => ch.page === page.page_number);
+      const pagesWithChapters = pagesData.map(page => {
+        const matchingChapter = fetchedChapters.find(ch => ch.page === page.page_number);
         return {
           ...page,
           chapter_name: matchingChapter?.name || page.chapter_name
         };
       });
-
-      console.log('Loaded chapters from files table:', chapters);
-      console.log('Pages with chapters:', pagesWithChapters);
 
       setPages(pagesWithChapters);
     } catch (err) {
@@ -84,11 +75,11 @@ export const usePagesData = (fileId: string) => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [fileId]);
 
   useEffect(() => {
     fetchPages();
-  }, [fileId]);
+  }, [fetchPages]);
 
-  return { pages, loading, error, refetch: fetchPages };
+  return { pages, chapters, loading, error, refetch: fetchPages };
 };

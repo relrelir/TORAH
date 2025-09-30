@@ -3,7 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Plus, RefreshCw } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, getDocs, query, orderBy } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import FileListWithCopyButton from './FileListWithCopyButton';
 
 interface FileRecord {
@@ -18,6 +19,7 @@ const FilesListExample: React.FC = () => {
   const [files, setFiles] = useState<FileRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
+  const db = getFirestore(app);
 
   useEffect(() => {
     fetchFiles();
@@ -26,12 +28,10 @@ const FilesListExample: React.FC = () => {
   const fetchFiles = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('files')
-        .select('*')
-        .order('created_at', { ascending: false });
-
-      if (error) throw error;
+      const filesCollection = collection(db, 'files');
+      const q = query(filesCollection, orderBy('created_at', 'desc'));
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as FileRecord[];
       setFiles(data || []);
     } catch (error) {
       console.error('Error fetching files:', error);

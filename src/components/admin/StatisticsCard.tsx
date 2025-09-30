@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, query, where, getDocs } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import { Calendar, Eye, FileText, TrendingUp } from 'lucide-react';
 
 interface ViewStats {
@@ -15,6 +16,7 @@ const StatisticsCard: React.FC = () => {
   const [timeFilter, setTimeFilter] = useState('all');
   const [totalViews, setTotalViews] = useState(0);
   const [loading, setLoading] = useState(true);
+  const db = getFirestore(app);
 
   useEffect(() => {
     fetchStatistics();
@@ -24,13 +26,13 @@ const StatisticsCard: React.FC = () => {
     const now = new Date();
     switch (timeFilter) {
       case 'today':
-        return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+        return new Date(now.getFullYear(), now.getMonth(), now.getDate());
       case '7days':
-        return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
+        return new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       case '30days':
-        return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
+        return new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
       case '1year':
-        return new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000).toISOString();
+        return new Date(now.getTime() - 365 * 24 * 60 * 60 * 1000);
       default:
         return null;
     }
@@ -39,31 +41,11 @@ const StatisticsCard: React.FC = () => {
   const fetchStatistics = async () => {
     setLoading(true);
     try {
-      // Check if file_views table exists
-      let query = supabase
-        .from('file_views')
-        .select(`
-          file_id,
-          view_date,
-          files!inner(name)
-        `);
-
+      const viewsCollection = collection(db, 'file_views');
       const dateFilter = getDateFilter();
-      if (dateFilter) {
-        query = query.gte('view_date', dateFilter);
-      }
-
-      const { data, error } = await query;
-      
-      if (error) {
-        // If table doesn't exist, show empty stats
-        if (error.code === 'PGRST116' || error.message.includes('does not exist')) {
-          setStats([]);
-          setTotalViews(0);
-          return;
-        }
-        throw error;
-      }
+      const q = dateFilter ? query(viewsCollection, where('view_date', '>=', dateFilter)) : query(viewsCollection);
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => doc.data());
 
       // Group by file and count views
       const fileStats = new Map<string, ViewStats>();
@@ -71,7 +53,7 @@ const StatisticsCard: React.FC = () => {
 
       data?.forEach((record: any) => {
         const fileId = record.file_id;
-        const fileName = record.files.name;
+        const fileName = record.file_name; // Assuming file_name is denormalized
         total += 1;
 
         if (fileStats.has(fileId)) {

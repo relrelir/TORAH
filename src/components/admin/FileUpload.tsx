@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -6,11 +6,13 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
-import { supabase } from '@/lib/supabase';
 import { toast } from '@/components/ui/use-toast';
 import { useCategories } from '@/hooks/useCategories';
 import ChapterInput from './ChapterInput';
 import { PDFDocument } from 'pdf-lib';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { getFirestore, collection, addDoc } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 
 interface Chapter { name: string; page: number; }
 
@@ -24,7 +26,14 @@ const FileUpload: React.FC = () => {
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
   const [processingStatus, setProcessingStatus] = useState('');
-  const { categories, loading } = useCategories();
+  const { categories, loading, fetchCategories } = useCategories();
+
+  useEffect(() => {
+    fetchCategories();
+  }, [fetchCategories]);
+
+  const storage = getStorage(app);
+  const db = getFirestore(app);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
@@ -41,9 +50,9 @@ const FileUpload: React.FC = () => {
     try {
       const imageExt = coverImage.name.split('.').pop();
       const imagePath = `covers/${Date.now()}.${imageExt}`;
-      const { error: uploadError } = await supabase.storage.from('pdfs').upload(imagePath, coverImage);
-      if (uploadError) throw uploadError;
-      const { data: { publicUrl } } = supabase.storage.from('pdfs').getPublicUrl(imagePath);
+      const storageRef = ref(storage, imagePath);
+      await uploadBytes(storageRef, coverImage);
+      const publicUrl = await getDownloadURL(storageRef);
       return publicUrl;
     } catch (error) { console.error('Cover image upload error:', error); return null; }
   };
@@ -75,21 +84,9 @@ const FileUpload: React.FC = () => {
         const pageBlob = new Blob([pdfBytes], { type: 'application/pdf' });
         
         const pagePath = `${fileId}/page-${pageNumber}.pdf`;
-        
-        const { error: uploadError } = await supabase.storage
-          .from('pdfs')
-          .upload(pagePath, pageBlob, {
-            upsert: true
-          });
-          
-        if (uploadError) {
-          console.error(`Error uploading page ${pageNumber}:`, uploadError);
-          continue;
-        }
-        
-        const { data: { publicUrl } } = supabase.storage
-          .from('pdfs')
-          .getPublicUrl(pagePath);
+        const pageStorageRef = ref(storage, pagePath);
+        await uploadBytes(pageStorageRef, pageBlob);
+        const publicUrl = await getDownloadURL(pageStorageRef);
         
         const chapterForPage = validChapters.find(ch => ch.page === pageNumber);
         
@@ -105,13 +102,9 @@ const FileUpload: React.FC = () => {
       setProcessingStatus('שומר עמודים במסד הנתונים...');
       
       if (pages.length > 0) {
-        const { error } = await supabase
-          .from('pages')
-          .insert(pages);
-          
-        if (error) {
-          console.error('Error inserting pages:', error);
-          throw error;
+        const pagesCollection = collection(db, 'pages');
+        for (const page of pages) {
+          await addDoc(pagesCollection, page);
         }
       }
       
@@ -133,11 +126,11 @@ const FileUpload: React.FC = () => {
       const fileExt = file.name.split('.').pop();
       const filePath = `${Date.now()}.${fileExt}`;
       
-      const { error: uploadError } = await supabase.storage.from('pdfs').upload(filePath, file);
-      if (uploadError) throw uploadError;
+      const fileStorageRef = ref(storage, filePath);
+      await uploadBytes(fileStorageRef, file);
+      const publicUrl = await getDownloadURL(fileStorageRef);
       
       setProgress(50); setProcessingStatus('שומר פרטי קובץ...');
-      const { data: { publicUrl } } = supabase.storage.from('pdfs').getPublicUrl(filePath);
       
       const validChapters = chapters.filter(ch => ch.name.trim() && ch.page > 0);
       
@@ -149,19 +142,16 @@ const FileUpload: React.FC = () => {
         category,
         chapters: validChapters.length > 0 ? JSON.stringify(validChapters) : null,
         cover_image_url: coverImageUrl,
-        is_active: true
+        is_active: true,
+        created_at: new Date().toISOString(),
+        sort_order: 0
       };
       
-      const { data: fileRecord, error: dbError } = await supabase.from('files').insert(uploadData).select().single();
-      
-      if (dbError) {
-        console.error('Database error:', dbError);
-        throw dbError;
-      }
+      const filesCollection = collection(db, 'files');
+      const fileRecord = await addDoc(filesCollection, uploadData);
       
       setProgress(75); setProcessingStatus('יוצר עמודי PDF...');
       
-      // Use extractPDFPages instead of createPageEntries
       await extractPDFPages(file, fileRecord.id);
       
       setProgress(100); setProcessingStatus('הושלם!');

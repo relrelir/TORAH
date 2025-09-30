@@ -3,7 +3,8 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, doc, updateDoc } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { Plus, Trash2, Save, X } from 'lucide-react';
 
@@ -13,7 +14,7 @@ interface Chapter {
 }
 
 interface FileItem {
-  id: number;
+  id: string;
   name: string;
   chapters?: Chapter[];
 }
@@ -32,6 +33,7 @@ const TableOfContentsForm: React.FC<TableOfContentsFormProps> = ({
   const [chapters, setChapters] = useState<Chapter[]>([]);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  const db = getFirestore(app);
 
   useEffect(() => {
     if (file?.chapters) {
@@ -67,12 +69,10 @@ const TableOfContentsForm: React.FC<TableOfContentsFormProps> = ({
         chapter.name.trim() !== '' && chapter.page > 0
       );
 
-      const { error } = await supabase
-        .from('files')
-        .update({ 
-          chapters: JSON.stringify(validChapters)
-        })
-        .eq('id', file.id);
+      const fileDoc = doc(db, 'files', file.id);
+      await updateDoc(fileDoc, { 
+        chapters: JSON.stringify(validChapters)
+      });
 
       if (error) throw error;
 

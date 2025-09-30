@@ -2,7 +2,9 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { ChevronLeft, ChevronRight, Download, Maximize } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { getFunctions, httpsCallable } from 'firebase/functions';
+import { app } from '@/lib/firebase';
 import ChapterNavigation from './ChapterNavigation';
 import FullscreenViewer from './FullscreenViewer';
 import useKeyboardNavigation from '@/hooks/useKeyboardNavigation';
@@ -51,9 +53,9 @@ const PageBasedPDFViewer: React.FC<PageBasedPDFViewerProps> = ({
     const trackView = async () => {
       if (fileId && !viewTracked) {
         try {
-          await supabase.functions.invoke('increment-view-count', {
-            body: { file_id: fileId }
-          });
+          const functions = getFunctions(app);
+          const incrementViewCount = httpsCallable(functions, 'incrementViewCount');
+          await incrementViewCount({ file_id: fileId });
           setViewTracked(true);
         } catch (error) {
           console.error('Failed to track view:', error);
@@ -67,17 +69,12 @@ const PageBasedPDFViewer: React.FC<PageBasedPDFViewerProps> = ({
   const fetchPages = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('pages')
-        .select('*')
-        .eq('file_id', fileId)
-        .order('page_number');
+      const db = getFirestore(app);
+      const pagesCollection = collection(db, 'pages');
+      const q = query(pagesCollection, where('file_id', '==', fileId), orderBy('page_number'));
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Page[];
 
-      if (error) {
-        console.error('Error fetching pages:', error);
-        throw error;
-      }
-      
       setPages(data || []);
       
       if (data && data.length > 0) {

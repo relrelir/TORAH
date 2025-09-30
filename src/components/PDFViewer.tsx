@@ -3,7 +3,8 @@ import { Button } from '@/components/ui/button';
 import { Download, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Menu } from 'lucide-react';
 import ChapterNavigation from './ChapterNavigation';
 import useKeyboardNavigation from '@/hooks/useKeyboardNavigation';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, doc, setDoc, increment } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 
 interface Chapter {
   name: string;
@@ -17,6 +18,8 @@ interface PDFViewerProps {
   fileId?: string;
 }
 
+const db = getFirestore(app);
+
 const PDFViewer: React.FC<PDFViewerProps> = ({ fileUrl, fileName, chapters, fileId }) => {
   const [currentPage, setCurrentPage] = useState(1);
   const [zoom, setZoom] = useState(100);
@@ -28,9 +31,12 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ fileUrl, fileName, chapters, file
     const trackView = async () => {
       if (fileId && !viewTracked) {
         try {
-          await supabase.functions.invoke('log-view-count', {
-            body: { file_id: fileId }
-          });
+          const viewCountRef = doc(db, 'view_counts', fileId);
+          await setDoc(viewCountRef, {
+            count: increment(1),
+            last_viewed: new Date().toISOString(),
+            name: fileName
+          }, { merge: true });
           setViewTracked(true);
         } catch (error) {
           console.error('Failed to track view:', error);
@@ -39,7 +45,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ fileUrl, fileName, chapters, file
     };
 
     trackView();
-  }, [fileId, viewTracked]);
+  }, [fileId, viewTracked, fileName]);
 
   const handleChapterClick = (pageStr: string | number) => {
     const pageNum = typeof pageStr === 'string' ? parseInt(pageStr) : pageStr;

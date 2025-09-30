@@ -5,7 +5,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Maximize, Minimize } from 'lucide-react';
 import { usePagesData } from '@/hooks/usePagesData';
-import { supabase } from '@/lib/supabase';
 
 interface PDFViewerWithChaptersProps {
   fileId: string;
@@ -18,50 +17,10 @@ export const PDFViewerWithChapters: React.FC<PDFViewerWithChaptersProps> = ({
   fileUrl,
   onClose 
 }) => {
-  const { pages, loading, error } = usePagesData(fileId);
+  const { pages, chapters, loading, error } = usePagesData(fileId);
   const [currentPage, setCurrentPage] = useState(1);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [pageInput, setPageInput] = useState('');
-  const [chapters, setChapters] = useState<Array<{name: string; page: number}>>([]);
-
-  // Fetch chapters directly from files table
-  React.useEffect(() => {
-    const fetchChapters = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('files')
-          .select('chapters')
-          .eq('id', fileId)
-          .single();
-
-        if (error) {
-          console.error('Error fetching chapters:', error);
-          return;
-        }
-
-        if (data?.chapters) {
-          let parsedChapters = [];
-          try {
-            parsedChapters = typeof data.chapters === 'string' 
-              ? JSON.parse(data.chapters)
-              : data.chapters;
-          } catch (e) {
-            console.error('Error parsing chapters:', e);
-            parsedChapters = [];
-          }
-          
-          console.log('Fetched chapters from database:', parsedChapters);
-          setChapters(parsedChapters || []);
-        }
-      } catch (err) {
-        console.error('Error in fetchChapters:', err);
-      }
-    };
-
-    if (fileId) {
-      fetchChapters();
-    }
-  }, [fileId]);
 
   const selectedPage = pages.find(p => p.page_number === currentPage);
   const totalPages = pages.length || 1;

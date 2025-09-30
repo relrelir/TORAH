@@ -1,41 +1,58 @@
 import { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
-import { Database } from '@/types/database';
+import { 
+  collection, 
+  query, 
+  orderBy, 
+  where, 
+  addDoc, 
+  updateDoc, 
+  deleteDoc, 
+  doc, 
+  writeBatch,
+  onSnapshot
+} from 'firebase/firestore';
+import { db } from '@/lib/firebase';
 
-type SiteText = Database['public']['Tables']['site_texts']['Row'];
-type SiteTextInsert = Database['public']['Tables']['site_texts']['Insert'];
-type SiteTextUpdate = Database['public']['Tables']['site_texts']['Update'];
+export interface SiteText {
+  id: string;
+  key: string;
+  lang: string;
+  value: string;
+  text_align?: 'left' | 'center' | 'right';
+  font_size?: string;
+  is_bold?: boolean;
+  is_italic?: boolean;
+  is_underline?: boolean;
+}
+
+
+const siteTextsCollection = collection(db, 'site_texts');
 
 export const useSiteTexts = () => {
   const [texts, setTexts] = useState<SiteText[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchTexts = async () => {
-    try {
-      setLoading(true);
-      const { data, error } = await supabase
-        .from('site_texts')
-        .select('*')
-        .order('key', { ascending: true });
-
-      if (error) {
-        if (error.code === 'PGRST116' || error.message.includes('does not exist')) {
-          console.log('Site texts table does not exist, using empty array');
-          setTexts([]);
-          return;
-        }
-        throw error;
-      }
-      setTexts(data || []);
-    } catch (err) {
-      console.log('Site texts not available, using empty array');
-      setTexts([]);
+  useEffect(() => {
+    setLoading(true);
+    const q = query(siteTextsCollection, orderBy('key', 'asc'));
+    
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const textsData = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as SiteText));
+      setTexts(textsData);
       setError(null);
-    } finally {
       setLoading(false);
-    }
-  };
+    }, (err) => {
+      console.error("Firestore onSnapshot error:", err);
+      setError("Failed to load site texts in real-time.");
+      setTexts([]);
+      setLoading(false);
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, []);
 
   const getText = (key: string, lang: string = 'he'): string => {
     const text = texts.find(t => t.key === key && t.lang === lang);
@@ -56,89 +73,59 @@ export const useSiteTexts = () => {
 
   const updateText = async (key: string, lang: string, value: string) => {
     try {
-      const { data, error } = await supabase.functions.invoke('manage-site-texts', {
-        body: {
-          action: 'upsert',
-          updates: [{ key, lang, value }]
-        }
-      });
-
-      if (error) throw error;
-      if (data?.error) throw new Error(data.error);
-      
-      await fetchTexts();
+      const existingText = texts.find(t => t.key === key && t.lang === lang);
+      if (existingText) {
+        const textDoc = doc(db, 'site_texts', existingText.id);
+        await updateDoc(textDoc, { value });
+      } else {
+        await addDoc(siteTextsCollection, { key, lang, value });
+      }
     } catch (err) {
+      console.error('Failed to update text:', err);
       setError(err instanceof Error ? err.message : 'Failed to update text');
       throw err;
     }
   };
 
-  const updateMultipleTexts = async (updates: { 
-    key: string; 
-    lang: string; 
-    value: string;
-    text_align?: 'left' | 'center' | 'right';
-    font_size?: string;
-    is_bold?: boolean;
-    is_italic?: boolean;
-    is_underline?: boolean;
-  }[]) => {
+  const updateMultipleTexts = async (updates: Partial<SiteText> & { key: string; lang: string }[]) => {
+    const batch = writeBatch(db);
     try {
-      const { data, error } = await supabase.functions.invoke('manage-site-texts', {
-        body: {
-          action: 'upsert',
-          updates
+        for (const update of updates) {
+            const existingText = texts.find(t => t.key === update.key && t.lang === update.lang);
+            if (existingText) {
+                const docRef = doc(db, 'site_texts', existingText.id);
+                batch.update(docRef, update as { [key: string]: any });
+            } else {
+                const newDocRef = doc(siteTextsCollection);
+                batch.set(newDocRef, update);
+            }
         }
-      });
-
-      if (error) {
-        console.error('Supabase function error:', error);
-        throw error;
-      }
-      
-      if (data?.error) {
-        console.error('Function returned error:', data.error);
-        throw new Error(data.error);
-      }
-      
-      await fetchTexts();
+        await batch.commit();
     } catch (err) {
-      console.error('Update error:', err);
-      setError(err instanceof Error ? err.message : 'Failed to update texts');
-      throw err;
+        console.error('Failed to update multiple texts:', err);
+        setError(err instanceof Error ? err.message : 'Failed to update texts');
+        throw err;
     }
   };
 
   const deleteTexts = async (keys: string[]) => {
+    const batch = writeBatch(db);
     try {
-      const { data, error } = await supabase.functions.invoke('manage-site-texts', {
-        body: {
-          action: 'delete',
-          deleteKeys: keys
-        }
-      });
+        const textsToDelete = texts.filter(t => keys.includes(t.key));
+        if (textsToDelete.length === 0) return;
 
-      if (error) {
-        console.error('Supabase function error:', error);
-        throw error;
-      }
-      
-      if (data?.error) {
-        console.error('Function returned error:', data.error);
-        throw new Error(data.error);
-      }
-      
-      await fetchTexts();
+        textsToDelete.forEach(text => {
+            const docRef = doc(db, 'site_texts', text.id);
+            batch.delete(docRef);
+        });
+        
+        await batch.commit();
     } catch (err) {
-      console.error('Delete error:', err);
-      setError(err instanceof Error ? err.message : 'Failed to delete texts');
-      throw err;
+        console.error('Failed to delete texts:', err);
+        setError(err instanceof Error ? err.message : 'Failed to delete texts');
+        throw err;
     }
   };
-
-  useEffect(() => {
-    fetchTexts();
-  }, []);
 
   return {
     texts,
@@ -148,7 +135,6 @@ export const useSiteTexts = () => {
     getTextWithFormatting,
     updateText,
     updateMultipleTexts,
-    deleteTexts,
-    refetch: fetchTexts
+    deleteTexts
   };
 };

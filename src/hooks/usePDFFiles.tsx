@@ -1,5 +1,6 @@
-import { useState, useEffect } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useState, useEffect, useCallback } from 'react';
+import { getFirestore, collection, getDocs, query, where, orderBy, QueryConstraint } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { useCategories } from '@/hooks/useCategories';
 
@@ -23,6 +24,8 @@ interface UsePDFFilesReturn {
   refetch: () => Promise<void>;
 }
 
+const db = getFirestore(app);
+
 export const usePDFFiles = (categorySlug?: string): UsePDFFilesReturn => {
   const [files, setFiles] = useState<PDFFile[]>([]);
   const [loading, setLoading] = useState(true);
@@ -30,23 +33,21 @@ export const usePDFFiles = (categorySlug?: string): UsePDFFilesReturn => {
   const { toast } = useToast();
   const { categories = [] } = useCategories();
 
-  const fetchFiles = async () => {
+  const fetchFiles = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-      
-      let query = supabase
-        .from('files')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order', { ascending: true, nullsLast: true })
-        .order('created_at', { ascending: false });
+      const filesCollection = collection(db, 'files');
+      const constraints: QueryConstraint[] = [
+        where('is_active', '==', true),
+        orderBy('sort_order', 'asc'),
+        orderBy('created_at', 'desc')
+      ];
 
       if (categorySlug && categorySlug.trim() !== '') {
-        const safeCategories = Array.isArray(categories) ? categories : [];
-        const category = safeCategories.find(cat => cat.slug === categorySlug);
+        const category = categories.find(cat => cat.slug === categorySlug);
         if (category) {
-          query = query.eq('category', category.name);
+          constraints.push(where('category', '==', category.name));
         } else {
           setFiles([]);
           setLoading(false);
@@ -54,45 +55,44 @@ export const usePDFFiles = (categorySlug?: string): UsePDFFilesReturn => {
         }
       }
 
-      const { data, error: fetchError } = await query;
+      const q = query(filesCollection, ...constraints);
+      const querySnapshot = await getDocs(q);
 
-      if (fetchError) {
-        if (fetchError.code === 'PGRST116' || fetchError.message.includes('does not exist')) {
-          console.log('Files table does not exist, using empty array');
-          setFiles([]);
-          return;
-        }
-        throw fetchError;
-      }
-      
-      const safeData = Array.isArray(data) ? data : [];
-      const processedFiles = safeData.map(file => ({
-        ...file,
-        chapters: file.chapters ? (Array.isArray(file.chapters) ? file.chapters : JSON.parse(file.chapters)) : []
-      }));
-      
-      setFiles(processedFiles);
-    } catch (err) {
-      console.log('Files not available, using empty array');
+      const filesData = querySnapshot.docs.map(doc => {
+        const data = doc.data();
+        return {
+          id: doc.id,
+          ...data,
+          chapters: data.chapters ? (Array.isArray(data.chapters) ? data.chapters : JSON.parse(data.chapters)) : []
+        } as PDFFile;
+      });
+
+      setFiles(filesData);
+    } catch (err: any) {
+      console.error("Error fetching files from Firestore:", err);
       setFiles([]);
-      setError(null);
+      setError("Failed to load files.");
+      toast({
+        title: "Error",
+        description: "Could not fetch PDF files.",
+        variant: "destructive",
+      });
     } finally {
       setLoading(false);
     }
-  };
+  }, [categorySlug, categories, toast]);
 
   useEffect(() => {
-    const safeCategories = Array.isArray(categories) ? categories : [];
-    if (safeCategories.length > 0 || !categorySlug) {
+    if (!categorySlug || (categorySlug && categories.length > 0)) {
       fetchFiles();
     }
-  }, [categorySlug, categories]);
+  }, [categorySlug, categories, fetchFiles]);
 
   return {
-    files: Array.isArray(files) ? files : [],
+    files,
     loading,
     error,
-    refetch: fetchFiles
+    refetch: fetchFiles,
   };
 };
 

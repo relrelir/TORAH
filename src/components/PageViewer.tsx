@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, query, where, getDocs, orderBy } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import ChapterNavigation from './ChapterNavigation';
 import PDFViewer from './PDFViewer';
 import PageBasedPDFViewer from './PageBasedPDFViewer';
@@ -39,16 +40,14 @@ const PageViewer: React.FC<PageViewerProps> = ({ fileId, fileName, fileUrl, chap
 
   const loadPages = async () => {
     try {
-      const { data, error } = await supabase
-        .from('pages')
-        .select('*')
-        .eq('file_id', fileId)
-        .order('page_number');
+      const db = getFirestore(app);
+      const pagesCollection = collection(db, 'pages');
+      const q = query(pagesCollection, where('file_id', '==', fileId), orderBy('page_number'));
+      const querySnapshot = await getDocs(q);
+      const pagesData = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Page[];
 
-      if (error) {
-        console.error('Error loading pages:', error);
-      } else if (data && data.length > 0) {
-        setPages(data);
+      if (pagesData.length > 0) {
+        setPages(pagesData);
         setHasProcessedPages(true);
       }
     } catch (error) {

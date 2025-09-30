@@ -1,61 +1,28 @@
 import React, { useState, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { supabase } from '@/lib/supabase';
 import AppLayout from '@/components/AppLayout';
 import FileDisplay from '@/components/FileDisplay';
 import DynamicTextDisplay from '@/components/DynamicTextDisplay';
 import { usePDFFiles } from '@/hooks/usePDFFiles';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-
-interface Category {
-  id: string;
-  name: string;
-  slug: string;
-  description?: string;
-  is_active: boolean;
-}
+import { useCategories, Category } from '@/hooks/useCategories';
+import { Card, CardContent } from '@/components/ui/card';
 
 const CategoryPage: React.FC = () => {
   const { categorySlug } = useParams<{ categorySlug: string }>();
+  const { getCategoryBySlug, loading: categoriesLoading, error: categoriesError } = useCategories();
   const [category, setCategory] = useState<Category | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   
-  // Use the categorySlug to fetch PDF files
   const { files, loading: filesLoading } = usePDFFiles(categorySlug);
 
   useEffect(() => {
-    if (categorySlug) {
-      fetchCategory();
+    if (categorySlug && !categoriesLoading) {
+      const foundCategory = getCategoryBySlug(categorySlug);
+      setCategory(foundCategory || null);
     }
-  }, [categorySlug]);
+  }, [categorySlug, getCategoryBySlug, categoriesLoading]);
 
-  const fetchCategory = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      
-      const { data: categoryData, error: categoryError } = await supabase
-        .from('categories')
-        .select('*')
-        .eq('slug', categorySlug)
-        .eq('is_active', true)
-        .single();
-
-      if (categoryError) {
-        console.error('Error fetching category:', categoryError);
-        setError('קטגוריה לא נמצאה');
-        return;
-      }
-      
-      setCategory(categoryData);
-    } catch (err) {
-      console.error('Error in fetchCategory:', err);
-      setError('שגיאה בטעינת הקטגוריה');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const loading = categoriesLoading || filesLoading;
+  const error = categoriesError || (!category && !loading ? 'קטגוריה לא נמצאה' : null);
 
   if (loading) {
     return (
@@ -96,7 +63,6 @@ const CategoryPage: React.FC = () => {
           )}
         </div>
         
-        {/* Dynamic texts for category */}
         <div className="mb-8">
           <DynamicTextDisplay section={categorySlug || ''} />
         </div>

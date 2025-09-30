@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Edit, Eye, Trash2 } from 'lucide-react';
 import CopyFirstPageButton from './CopyFirstPageButton';
 import { useToast } from '@/hooks/use-toast';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, doc, deleteDoc } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 
 interface FileRecord {
   id: string;
@@ -31,6 +32,7 @@ const FileListWithCopyButton: React.FC<FileListWithCopyButtonProps> = ({
   onRefresh
 }) => {
   const { toast } = useToast();
+  const db = getFirestore(app);
 
   const handleDelete = async (file: FileRecord) => {
     if (!confirm(`האם אתה בטוח שברצונך למחוק את הקובץ "${file.title}"?`)) {
@@ -38,12 +40,8 @@ const FileListWithCopyButton: React.FC<FileListWithCopyButtonProps> = ({
     }
 
     try {
-      const { error } = await supabase
-        .from('files')
-        .delete()
-        .eq('id', file.id);
-
-      if (error) throw error;
+      const fileDoc = doc(db, 'files', file.id);
+      await deleteDoc(fileDoc);
 
       toast({
         title: 'הקובץ נמחק',

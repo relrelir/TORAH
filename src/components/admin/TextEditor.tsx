@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, getDocs, doc, updateDoc, orderBy, query } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 interface TextContent {
@@ -19,6 +20,7 @@ const TextEditor: React.FC = () => {
   const [selectedText, setSelectedText] = useState<TextContent | null>(null);
   const [isEditing, setIsEditing] = useState(false);
   const { toast } = useToast();
+  const db = getFirestore(app);
 
   useEffect(() => {
     fetchTexts();
@@ -26,12 +28,10 @@ const TextEditor: React.FC = () => {
 
   const fetchTexts = async () => {
     try {
-      const { data, error } = await supabase
-        .from('page_texts')
-        .select('*')
-        .order('page');
-
-      if (error) throw error;
+      const textsCollection = collection(db, 'page_texts');
+      const q = query(textsCollection, orderBy('page'));
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as TextContent[];
       setTexts(data || []);
     } catch (error) {
       console.error('Error fetching texts:', error);
@@ -42,16 +42,12 @@ const TextEditor: React.FC = () => {
     if (!selectedText) return;
 
     try {
-      const { error } = await supabase
-        .from('page_texts')
-        .upsert({
-          id: selectedText.id,
-          page: selectedText.page,
-          content: selectedText.content,
-          title: selectedText.title
-        });
-
-      if (error) throw error;
+      const textDoc = doc(db, 'page_texts', selectedText.id);
+      await updateDoc(textDoc, {
+        page: selectedText.page,
+        content: selectedText.content,
+        title: selectedText.title
+      });
 
       toast({
         title: 'הצלחה',

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, doc, setDoc, increment } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -27,6 +28,8 @@ interface FileDisplayProps {
   files?: FileData[];
 }
 
+const db = getFirestore(app);
+
 const FileDisplay: React.FC<FileDisplayProps> = ({ category, files: propFiles }) => {
   const { files: hookFiles = [], loading, error, refetch } = usePDFFiles(category);
   const [selectedFile, setSelectedFile] = useState<FileData | null>(null);
@@ -34,11 +37,15 @@ const FileDisplay: React.FC<FileDisplayProps> = ({ category, files: propFiles })
   const rawFiles = propFiles || hookFiles;
   const files = Array.isArray(rawFiles) ? rawFiles : [];
 
-  const handleView = async (file: any) => {
+  const handleView = async (file: FileData) => {
     try {
-      await supabase.functions.invoke('log-view-count', {
-        body: { file_id: file.id }
-      });
+      const fileId = file.id || 'unknown_file';
+      const viewCountRef = doc(db, 'view_counts', fileId);
+      await setDoc(viewCountRef, {
+        count: increment(1),
+        last_viewed: new Date().toISOString(),
+        name: file.name
+      }, { merge: true });
     } catch (error) {
       console.error('Failed to track view:', error);
     }

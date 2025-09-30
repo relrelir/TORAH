@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, getDocs, query, where } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 
 export interface WebsiteContent {
   id: string;
@@ -9,40 +10,32 @@ export interface WebsiteContent {
   updated_at: string;
 }
 
+const db = getFirestore(app);
+
 export const useWebsiteContent = (pageSlug: string) => {
   const [content, setContent] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const fetchContent = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      
-      const { data, error } = await supabase
-        .from('website_content')
-        .select('*')
-        .eq('page_slug', pageSlug);
-
-      if (error) {
-        // Handle missing table gracefully
-        if (error.code === 'PGRST116' || error.message.includes('does not exist')) {
-          console.log('Website content table does not exist, using empty content');
-          setContent({});
-          return;
-        }
-        throw error;
-      }
+      const contentCollection = collection(db, 'website_content');
+      const q = query(contentCollection, where('page_slug', '==', pageSlug));
+      const querySnapshot = await getDocs(q);
 
       const contentMap: Record<string, string> = {};
-      data?.forEach((item) => {
+      querySnapshot.forEach((doc) => {
+        const item = doc.data() as Omit<WebsiteContent, 'id'>;
         contentMap[item.content_key] = item.hebrew_content || '';
       });
 
       setContent(contentMap);
     } catch (err) {
-      console.log('Website content not available, using empty content');
+      console.error("Error fetching website content from Firestore:", err);
       setContent({});
-      setError(null); // Don't show error to user
+      setError("Failed to load content.");
     } finally {
       setLoading(false);
     }

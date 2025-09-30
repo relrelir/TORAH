@@ -6,7 +6,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Save, Plus, Trash2 } from 'lucide-react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, query, where, getDocs, addDoc, updateDoc, deleteDoc, doc, orderBy } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 interface WebsiteContent {
@@ -23,6 +24,7 @@ const WebsiteContentEditor: React.FC = () => {
   const [newContentKey, setNewContentKey] = useState('');
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  const db = getFirestore(app);
 
   const pages = [
     { value: 'home', label: 'עמוד הבית' },
@@ -37,13 +39,10 @@ const WebsiteContentEditor: React.FC = () => {
   const fetchContents = async () => {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('website_content')
-        .select('*')
-        .eq('page_slug', selectedPage)
-        .order('content_key');
-
-      if (error) throw error;
+      const contentsCollection = collection(db, 'website_content');
+      const q = query(contentsCollection, where('page_slug', '==', selectedPage), orderBy('content_key'));
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as WebsiteContent[];
       setContents(data || []);
     } catch (error) {
       console.error('Error fetching contents:', error);
@@ -59,16 +58,10 @@ const WebsiteContentEditor: React.FC = () => {
 
   const saveContent = async (content: WebsiteContent) => {
     try {
-      const { error } = await supabase
-        .from('website_content')
-        .upsert({
-          id: content.id,
-          page_slug: content.page_slug,
-          content_key: content.content_key,
-          hebrew_content: content.hebrew_content
-        });
-
-      if (error) throw error;
+      const contentDoc = doc(db, 'website_content', content.id);
+      await updateDoc(contentDoc, {
+        hebrew_content: content.hebrew_content
+      });
       
       toast({
         title: 'נשמר בהצלחה',
@@ -88,19 +81,14 @@ const WebsiteContentEditor: React.FC = () => {
     if (!newContentKey.trim()) return;
 
     try {
-      const { data, error } = await supabase
-        .from('website_content')
-        .insert({
-          page_slug: selectedPage,
-          content_key: newContentKey,
-          hebrew_content: ''
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
+      const contentsCollection = collection(db, 'website_content');
+      const newDoc = await addDoc(contentsCollection, {
+        page_slug: selectedPage,
+        content_key: newContentKey,
+        hebrew_content: ''
+      });
       
-      setContents([...contents, data]);
+      setContents([...contents, { id: newDoc.id, page_slug: selectedPage, content_key: newContentKey, hebrew_content: '', updated_at: new Date().toISOString() }]);
       setNewContentKey('');
       toast({
         title: 'נוסף בהצלחה',
@@ -118,12 +106,8 @@ const WebsiteContentEditor: React.FC = () => {
 
   const deleteContent = async (id: string) => {
     try {
-      const { error } = await supabase
-        .from('website_content')
-        .delete()
-        .eq('id', id);
-
-      if (error) throw error;
+      const contentDoc = doc(db, 'website_content', id);
+      await deleteDoc(contentDoc);
       
       setContents(contents.filter(c => c.id !== id));
       toast({

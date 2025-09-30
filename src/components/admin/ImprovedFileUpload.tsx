@@ -7,7 +7,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, addDoc } from 'firebase/firestore';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { app } from '@/lib/firebase';
 import { toast } from '@/components/ui/use-toast';
 import ChapterInput from './ChapterInput';
 import { PDFDocument } from 'pdf-lib';
@@ -35,6 +37,8 @@ const ImprovedFileUpload: React.FC = () => {
   const [processingStatus, setProcessingStatus] = useState('');
   const [uploadStats, setUploadStats] = useState<UploadStats | null>(null);
   const { categories } = useCategories();
+  const db = getFirestore(app);
+  const storage = getStorage(app);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
@@ -73,11 +77,10 @@ const ImprovedFileUpload: React.FC = () => {
             const pdfBytes = await newPdf.save();
             const pageBlob = new Blob([pdfBytes], { type: 'application/pdf' });
             const pagePath = `${fileId}/page-${pageNumber}.pdf`;
+            const pageStorageRef = ref(storage, pagePath);
             
-            const { error: uploadError } = await supabase.storage.from('pdfs').upload(pagePath, pageBlob, { upsert: true });
-            if (uploadError) throw uploadError;
-            
-            const { data: { publicUrl } } = supabase.storage.from('pdfs').getPublicUrl(pagePath);
+            await uploadBytes(pageStorageRef, pageBlob);
+            const publicUrl = await getDownloadURL(pageStorageRef);
             const chapterForPage = validChapters.find(ch => ch.page === pageNumber);
             
             pages.push({ file_id: fileId, page_number: pageNumber, chapter_name: chapterForPage ? chapterForPage.name : null, url: publicUrl });
@@ -95,10 +98,13 @@ const ImprovedFileUpload: React.FC = () => {
       }
       
       if (pages.length > 0) {
+        const pagesCollection = collection(db, 'pages');
         const batchSize = 50;
         for (let i = 0; i < pages.length; i += batchSize) {
           const batch = pages.slice(i, i + batchSize);
-          await supabase.from('pages').insert(batch);
+          for (const page of batch) {
+            await addDoc(pagesCollection, page);
+          }
         }
       }
       
@@ -125,17 +131,17 @@ const ImprovedFileUpload: React.FC = () => {
       
       const fileExt = file.name.split('.').pop();
       const filePath = `${Date.now()}.${fileExt}`;
+      const fileStorageRef = ref(storage, filePath);
       
-      const { error: uploadError } = await supabase.storage.from('pdfs').upload(filePath, file);
-      if (uploadError) throw uploadError;
-      
-      const { data: { publicUrl } } = supabase.storage.from('pdfs').getPublicUrl(filePath);
+      await uploadBytes(fileStorageRef, file);
+      const publicUrl = await getDownloadURL(fileStorageRef);
       const validChapters = chapters.filter(ch => ch.name.trim() && ch.page > 0);
       
       setProcessingStatus('שומר פרטי קובץ...');
       setProgress(15);
       
-      const { data: fileRecord, error: dbError } = await supabase.from('files').insert({
+      const filesCollection = collection(db, 'files');
+      const fileRecord = await addDoc(filesCollection, {
         name: fileName.trim(),
         description: fileDescription.trim() || null,
         url: publicUrl,
@@ -143,12 +149,7 @@ const ImprovedFileUpload: React.FC = () => {
         category: category,
         chapters: validChapters.length > 0 ? JSON.stringify(validChapters) : null,
         is_active: true
-      }).select().single();
-      
-      if (dbError) {
-        console.error('Database error:', dbError);
-        throw new Error(`שגיאה בשמירת הקובץ: ${dbError.message}`);
-      }
+      });
       
       const stats = await extractPDFPagesWithRetry(file, fileRecord.id);
       

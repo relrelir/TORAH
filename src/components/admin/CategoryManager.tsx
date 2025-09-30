@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,7 +8,8 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Plus, Edit, Trash2 } from 'lucide-react';
 import { useCategories, Category } from '@/hooks/useCategories';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 
 const CategoryManager: React.FC = () => {
@@ -20,24 +21,16 @@ const CategoryManager: React.FC = () => {
   const [newCategory, setNewCategory] = useState({ name: '', description: '' });
   const [editCategory, setEditCategory] = useState({ name: '', description: '' });
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const db = getFirestore(app);
 
-  const updateFilesConstraint = async (categoryName: string) => {
-    try {
-      const { data: allCategories } = await supabase.from('categories').select('name');
-      if (allCategories) {
-        const categoryNames = allCategories.map(cat => cat.name);
-        if (!categoryNames.includes(categoryName)) {
-          categoryNames.push(categoryName);
-        }
-        const constraintArray = categoryNames.map(name => `'${name}'::character varying`).join(', ');
-        await supabase.rpc('execute_sql', {
-          sql: `ALTER TABLE files DROP CONSTRAINT IF EXISTS files_category_check; ALTER TABLE files ADD CONSTRAINT files_category_check CHECK (category::text = ANY (ARRAY[${constraintArray}]::text[]))`
-        });
-      }
-    } catch (error) {
-      console.warn('Failed to update files constraint:', error);
-    }
-  };
+  useEffect(() => {
+    fetchCategories();
+  }, [fetchCategories]);
+
+  // TODO: Implement data integrity check with Firebase Cloud Functions
+  // const updateFilesConstraint = async (categoryName: string) => {
+  //   ...
+  // };
 
   const handleAddCategory = async () => {
     if (!newCategory.name.trim()) {
@@ -48,23 +41,20 @@ const CategoryManager: React.FC = () => {
     setIsSubmitting(true);
     try {
       const slug = newCategory.name.toLowerCase().replace(/\s+/g, '-');
-      const { error } = await supabase
-        .from('categories')
-        .insert({
-          name: newCategory.name,
-          slug,
-          description: newCategory.description || null,
-          is_active: true
-        });
+      const categoriesCollection = collection(db, 'categories');
+      await addDoc(categoriesCollection, {
+        name: newCategory.name,
+        slug,
+        description: newCategory.description || null,
+        is_active: true
+      });
 
-      if (error) throw error;
-
-      await updateFilesConstraint(newCategory.name);
+      // await updateFilesConstraint(newCategory.name);
 
       toast({ title: 'הצלחה', description: 'הקטגוריה נוספה בהצלחה' });
       setNewCategory({ name: '', description: '' });
       setIsAddDialogOpen(false);
-      fetchCategories();
+      await fetchCategories();
     } catch (error: any) {
       toast({ title: 'שגיאה', description: error.message, variant: 'destructive' });
     } finally {
@@ -81,18 +71,14 @@ const CategoryManager: React.FC = () => {
     setIsSubmitting(true);
     try {
       const slug = editCategory.name.toLowerCase().replace(/\s+/g, '-');
-      const { error } = await supabase
-        .from('categories')
-        .update({
-          name: editCategory.name,
-          slug,
-          description: editCategory.description || null
-        })
-        .eq('id', editingCategory.id);
+      const categoryDoc = doc(db, 'categories', editingCategory.id);
+      await updateDoc(categoryDoc, {
+        name: editCategory.name,
+        slug,
+        description: editCategory.description || null
+      });
 
-      if (error) throw error;
-
-      await updateFilesConstraint(editCategory.name);
+      // await updateFilesConstraint(editCategory.name);
 
       toast({ title: 'הצלחה', description: 'הקטגוריה עודכנה בהצלחה' });
       setIsEditDialogOpen(false);
@@ -112,12 +98,8 @@ const CategoryManager: React.FC = () => {
 
     setIsSubmitting(true);
     try {
-      const { error } = await supabase
-        .from('categories')
-        .delete()
-        .eq('id', category.id);
-
-      if (error) throw error;
+      const categoryDoc = doc(db, 'categories', category.id);
+      await deleteDoc(categoryDoc);
 
       toast({ title: 'הצלחה', description: 'הקטגוריה נמחקה בהצלחה' });
       fetchCategories();

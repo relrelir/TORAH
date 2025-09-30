@@ -1,5 +1,8 @@
 import { useState, useCallback } from 'react';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, getDocs } from 'firebase/firestore';
+import { app } from '@/lib/firebase';
+
+const db = getFirestore(app);
 
 export const useDataSync = () => {
   const [lastSync, setLastSync] = useState<Date | null>(null);
@@ -7,37 +10,26 @@ export const useDataSync = () => {
 
   const clearBrowserCache = useCallback(() => {
     try {
-      // Clear localStorage
       localStorage.clear();
-      
-      // Clear sessionStorage
       sessionStorage.clear();
-      
-      // Force reload from server
       window.location.reload();
     } catch (error) {
-      // Silent error handling
+      console.error("Failed to clear browser cache:", error);
     }
   }, []);
 
   const syncData = useCallback(async () => {
     setSyncing(true);
     try {
-      // Force refresh all data sources
-      const promises = [
-        supabase.from('categories').select('*'),
-        supabase.from('navigation_tabs').select('*'),
-        supabase.from('files').select('*'),
-        supabase.from('website_content').select('*')
-      ];
+      const collections = ['categories', 'navigation_tabs', 'files', 'website_content'];
+      const promises = collections.map(col => getDocs(collection(db, col)));
       
       await Promise.all(promises);
       setLastSync(new Date());
       
-      // Clear any cached data
       clearBrowserCache();
     } catch (error) {
-      // Silent error handling
+      console.error("Failed to sync data from Firestore:", error);
     } finally {
       setSyncing(false);
     }

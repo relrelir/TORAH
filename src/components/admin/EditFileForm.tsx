@@ -6,7 +6,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
-import { supabase } from '@/lib/supabase';
+import { getFirestore, collection, getDocs, query, where, orderBy, doc, updateDoc } from 'firebase/firestore';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import { Save, X } from 'lucide-react';
 import { Database } from '@/types/database';
@@ -36,6 +38,8 @@ const EditFileForm: React.FC<EditFileFormProps> = ({ file, onClose, onUpdate }) 
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const { toast } = useToast();
+  const db = getFirestore(app);
+  const storage = getStorage(app);
 
   useEffect(() => {
     fetchCategories();
@@ -44,12 +48,10 @@ const EditFileForm: React.FC<EditFileFormProps> = ({ file, onClose, onUpdate }) 
 
   const fetchCategories = async () => {
     try {
-      const { data, error } = await supabase
-        .from('categories')
-        .select('*')
-        .eq('is_active', true)
-        .order('sort_order');
-      if (error) throw error;
+      const categoriesCollection = collection(db, 'categories');
+      const q = query(categoriesCollection, where('is_active', '==', true), orderBy('sort_order'));
+      const querySnapshot = await getDocs(q);
+      const data = querySnapshot.docs.map(doc => ({ id: doc.id, ...doc.data() })) as Category[];
       setCategories(data || []);
     } catch (error) {
       console.error('Error fetching categories:', error);
@@ -76,16 +78,10 @@ const EditFileForm: React.FC<EditFileFormProps> = ({ file, onClose, onUpdate }) 
     const fileExt = file.name.split('.').pop();
     const fileName = `${Math.random()}.${fileExt}`;
     const filePath = `${path}/${fileName}`;
+    const storageRef = ref(storage, filePath);
     
-    const { error: uploadError } = await supabase.storage
-      .from('pdfs')
-      .upload(filePath, file);
-    
-    if (uploadError) throw uploadError;
-    
-    const { data: { publicUrl } } = supabase.storage
-      .from('pdfs')
-      .getPublicUrl(filePath);
+    await uploadBytes(storageRef, file);
+    const publicUrl = await getDownloadURL(storageRef);
     
     return { filePath, publicUrl };
   };
@@ -117,12 +113,8 @@ const EditFileForm: React.FC<EditFileFormProps> = ({ file, onClose, onUpdate }) 
         updateData = { ...updateData, cover_image_url: coverUrl };
       }
       
-      const { error } = await supabase
-        .from('files')
-        .update(updateData)
-        .eq('id', file.id);
-      
-      if (error) throw error;
+      const fileDoc = doc(db, 'files', file.id);
+      await updateDoc(fileDoc, updateData);
       
       toast({
         title: 'הצלחה',
