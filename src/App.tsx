@@ -2,7 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 import { ThemeProvider } from '@/components/theme-provider';
 import { AppProvider } from '@/contexts/AppContext';
-import { DataSyncProvider } from '@/components/DataSyncProvider';
+import { CategoriesProvider } from '@/contexts/CategoriesContext';
 import { AccessibilityProvider } from '@/components/accessibility/AccessibilityProvider';
 import { Toaster } from '@/components/ui/sonner';
 import Index from '@/pages/Index';
@@ -20,7 +20,7 @@ function App() {
     <ThemeProvider defaultTheme="light" storageKey="vite-ui-theme">
       <AccessibilityProvider>
         <AppProvider>
-          <DataSyncProvider>
+          <CategoriesProvider>
             <Router future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
               <div className="App">
                 <Routes>
@@ -36,7 +36,7 @@ function App() {
                 <Toaster />
               </div>
             </Router>
-          </DataSyncProvider>
+          </CategoriesProvider>
         </AppProvider>
       </AccessibilityProvider>
     </ThemeProvider>

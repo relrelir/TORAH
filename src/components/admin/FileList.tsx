@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { Trash2, Eye, Edit } from 'lucide-react';
-import { getFirestore, collection, getDocs, query, orderBy, doc, deleteDoc } from 'firebase/firestore';
+import { getFirestore, collection, getDocs, query, orderBy, doc, deleteDoc, where } from 'firebase/firestore';
 import { getStorage, ref, deleteObject } from 'firebase/storage';
 import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
@@ -83,35 +83,76 @@ const FileList: React.FC<FileListProps> = ({ onEditChapters, onEditFile }) => {
     setEditingFile(null);
   };
 
-  const deleteFile = async (id: string, filePath: string) => {
-    if (!confirm('האם אתה בטוח שברצונך למחוק את הקובץ?')) return;
-    
-    try {
-      // Delete file from storage
-      if (filePath) {
-        const fileRef = ref(storage, filePath);
-        await deleteObject(fileRef);
+    const deleteFile = async (file: FileItem) => {
+      if (!confirm('האם אתה בטוח שברצונך למחוק את הקובץ וכל הנתונים הנלווים אליו?')) return;
+  
+      try {
+        // 1. Delete cover image from storage
+        if (file.cover_image_url) {
+          try {
+            const coverImageRef = ref(storage, file.cover_image_url);
+            await deleteObject(coverImageRef);
+          } catch (error) {
+            console.warn('Could not delete cover image:', error);
+          }
+        }
+  
+        // 2. Delete main file from storage
+        if (file.file_path) {
+          try {
+            const fileRef = ref(storage, file.file_path);
+            await deleteObject(fileRef);
+          } catch (error) {
+            console.warn('Could not delete main file:', error);
+          }
+        }
+  
+        // 3. Delete pages from Firestore and their files from storage
+        const pagesCollection = collection(db, 'pages');
+        const q = query(pagesCollection, where('file_id', '==', file.id));
+        const pagesSnapshot = await getDocs(q);
+  
+        for (const pageDoc of pagesSnapshot.docs) {
+          const pageData = pageDoc.data();
+          // Delete page file from storage
+          if (pageData.url) {
+            try {
+              const pageRef = ref(storage, pageData.url);
+              await deleteObject(pageRef);
+            } catch (error) {
+              console.warn(`Could not delete page file: ${pageData.url}` , error);
+            }
+          }
+          // Delete page document from firestore
+          await deleteDoc(doc(db, 'pages', pageDoc.id));
+        }
+  
+              // 4. Delete file record from database
+              const fileDoc = doc(db, 'files', file.id);
+              await deleteDoc(fileDoc);
+        
+              // 5. Delete view count record from database
+              try {
+                const viewCountDoc = doc(db, 'view_counts', file.id);
+                await deleteDoc(viewCountDoc);
+              } catch (error) {
+                console.warn('Could not delete view count:', error);
+              }  
+        setFiles(files.filter(f => f.id !== file.id));
+        toast({
+          title: 'הצלחה',
+          description: 'הקובץ וכל הנתונים הנלווים אליו נמחקו בהצלחה'
+        });
+  
+      } catch (error) {
+        console.error('Error deleting file and its assets:', error);
+        toast({
+          title: 'שגיאה',
+          description: 'שגיאה במחיקת הקובץ. בדוק את הלוגים לקבלת פרטים נוספים.',
+          variant: 'destructive'
+        });
       }
-      
-      // Delete file record from database
-      const fileDoc = doc(db, 'files', id);
-      await deleteDoc(fileDoc);
-      
-      setFiles(files.filter(file => file.id !== id));
-      toast({ 
-        title: 'הצלחה', 
-        description: 'הקובץ נמחק בהצלחה' 
-      });
-    } catch (error) {
-      console.error('Error deleting file:', error);
-      toast({ 
-        title: 'שגיאה', 
-        description: 'שגיאה במחיקת הקובץ', 
-        variant: 'destructive' 
-      });
-    }
-  };
-
+    };
   const getCategoryColor = (category: string) => {
     switch (category) {
       case 'מקרא': return 'bg-blue-50 text-blue-700';
@@ -189,7 +230,7 @@ const FileList: React.FC<FileListProps> = ({ onEditChapters, onEditFile }) => {
                       <Button 
                         size="sm" 
                         variant="destructive" 
-                        onClick={() => deleteFile(file.id, file.file_path)}
+                        onClick={() => deleteFile(file)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>

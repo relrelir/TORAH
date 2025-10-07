@@ -5,8 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Eye, Download, FileText, ArrowRight } from 'lucide-react';
-import BookViewer from './BookViewer';
-import { usePDFFiles } from '@/hooks/usePDFFiles';
+import { useCategories } from '@/hooks/useCategories';
+import BookViewer from '@/components/BookViewer';
 
 interface Chapter {
   name: string;
@@ -24,18 +24,16 @@ interface FileData {
 }
 
 interface FileDisplayProps {
-  category?: string;
   files?: FileData[];
 }
 
 const db = getFirestore(app);
 
-const FileDisplay: React.FC<FileDisplayProps> = ({ category, files: propFiles }) => {
-  const { files: hookFiles = [], loading, error, refetch } = usePDFFiles(category);
+const FileDisplay: React.FC<FileDisplayProps> = ({ files: propFiles }) => {
+  const { categories } = useCategories();
   const [selectedFile, setSelectedFile] = useState<FileData | null>(null);
   
-  const rawFiles = propFiles || hookFiles;
-  const files = Array.isArray(rawFiles) ? rawFiles : [];
+  const files = Array.isArray(propFiles) ? propFiles : [];
 
   const handleView = async (file: FileData) => {
     try {
@@ -112,30 +110,7 @@ const FileDisplay: React.FC<FileDisplayProps> = ({ category, files: propFiles })
     );
   }
 
-  if (loading && !propFiles) {
-    return (
-      <div className="text-center py-12">
-        <div className="inline-flex items-center gap-2 text-gray-600 dark:text-gray-400">
-          <FileText className="h-5 w-5 animate-pulse" />
-          <span className="font-medium">טוען קבצים...</span>
-        </div>
-      </div>
-    );
-  }
 
-  if (error && !propFiles) {
-    return (
-      <div className="text-center py-12">
-        <div className="inline-flex items-center gap-2 text-red-600 dark:text-red-400">
-          <FileText className="h-5 w-5" />
-          <span className="font-medium">{error}</span>
-        </div>
-        <Button onClick={refetch} className="mt-4" variant="outline">
-          נסה שוב
-        </Button>
-      </div>
-    );
-  }
 
   return (
     <div className="space-y-6">
@@ -144,16 +119,14 @@ const FileDisplay: React.FC<FileDisplayProps> = ({ category, files: propFiles })
           <CardContent className="p-8 text-center">
             <FileText className="h-12 w-12 text-gray-400 mx-auto mb-4" />
             <p className="text-gray-500 dark:text-gray-400 font-medium">אין קבצים זמינים בקטגוריה זו</p>
-            {refetch && (
-              <Button onClick={refetch} className="mt-4" variant="outline" size="sm">
-                רענן
-              </Button>
-            )}
+
           </CardContent>
         </Card>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {files.map((file) => (
+          {files.map((file) => {
+            const categoryName = categories.find(cat => cat.id === file.category)?.name || file.category;
+            return (
             <Card key={file.id} className="group hover:elegant-shadow-lg transition-all duration-300 border-0 bg-white/90 dark:bg-gray-800/90 backdrop-blur-sm overflow-hidden">
               {file.cover_image_url && (
                 <div className="aspect-[4/3] overflow-hidden">
@@ -174,8 +147,8 @@ const FileDisplay: React.FC<FileDisplayProps> = ({ category, files: propFiles })
                     <CardTitle className="text-lg text-gray-900 dark:text-white group-hover:text-gray-800 dark:group-hover:text-gray-200 transition-colors font-semibold tracking-tight flex-1">
                       {file.name}
                     </CardTitle>
-                    <Badge className={`${getCategoryColor(file.category)} border font-medium text-xs flex-shrink-0`}>
-                      {file.category}
+                    <Badge className={`${getCategoryColor(categoryName)} border font-medium text-xs flex-shrink-0`}>
+                      {categoryName}
                     </Badge>
                   </div>
                   {file.description && (
@@ -205,7 +178,7 @@ const FileDisplay: React.FC<FileDisplayProps> = ({ category, files: propFiles })
                 </div>
               </CardContent>
             </Card>
-          ))}
+          )})}
         </div>
       )}
     </div>

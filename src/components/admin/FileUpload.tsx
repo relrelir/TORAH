@@ -16,7 +16,11 @@ import { app } from '@/lib/firebase';
 
 interface Chapter { name: string; page: number; }
 
-const FileUpload: React.FC = () => {
+interface FileUploadProps {
+  onUploadSuccess?: () => void;
+}
+
+const FileUpload: React.FC<FileUploadProps> = ({ onUploadSuccess }) => {
   const [file, setFile] = useState<File | null>(null);
   const [coverImage, setCoverImage] = useState<File | null>(null);
   const [fileName, setFileName] = useState('');
@@ -156,6 +160,9 @@ const FileUpload: React.FC = () => {
       
       setProgress(100); setProcessingStatus('הושלם!');
       toast({ title: 'הצלחה', description: 'הקובץ הועלה ועובד בהצלחה' });
+      if (onUploadSuccess) {
+        onUploadSuccess();
+      }
       setFile(null); setCoverImage(null); setFileName(''); setFileDescription(''); setCategory('loading'); setChapters([]);
     } catch (error) {
       console.error('Upload error:', error);
@@ -194,7 +201,7 @@ const FileUpload: React.FC = () => {
                   <SelectItem value="loading" disabled>טוען קטגוריות...</SelectItem>
                 ) : (
                   categories.map((cat) => (
-                    <SelectItem key={cat.id} value={cat.name} className="text-right">
+                    <SelectItem key={cat.id} value={cat.id} className="text-right">
                       {cat.name}
                     </SelectItem>
                   ))

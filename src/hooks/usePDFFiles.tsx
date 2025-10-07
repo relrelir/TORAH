@@ -31,7 +31,7 @@ export const usePDFFiles = (categorySlug?: string): UsePDFFilesReturn => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const { toast } = useToast();
-  const { categories = [] } = useCategories();
+  const { categories = [], loading: categoriesLoading } = useCategories();
 
   const fetchFiles = useCallback(async () => {
     setLoading(true);
@@ -40,14 +40,14 @@ export const usePDFFiles = (categorySlug?: string): UsePDFFilesReturn => {
       const filesCollection = collection(db, 'files');
       const constraints: QueryConstraint[] = [
         where('is_active', '==', true),
-        orderBy('sort_order', 'asc'),
-        orderBy('created_at', 'desc')
+        orderBy('sort_order', 'asc')
       ];
 
       if (categorySlug && categorySlug.trim() !== '') {
         const category = categories.find(cat => cat.slug === categorySlug);
+
         if (category) {
-          constraints.push(where('category', '==', category.name));
+          constraints.push(where('category', '==', category.id));
         } else {
           setFiles([]);
           setLoading(false);
@@ -83,10 +83,11 @@ export const usePDFFiles = (categorySlug?: string): UsePDFFilesReturn => {
   }, [categorySlug, categories, toast]);
 
   useEffect(() => {
-    if (!categorySlug || (categorySlug && categories.length > 0)) {
-      fetchFiles();
+    if (categoriesLoading) {
+      return; // Wait for categories to be loaded
     }
-  }, [categorySlug, categories, fetchFiles]);
+    fetchFiles();
+  }, [categorySlug, categories, categoriesLoading, fetchFiles]);
 
   return {
     files,

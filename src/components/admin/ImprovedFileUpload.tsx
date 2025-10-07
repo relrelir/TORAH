@@ -26,7 +26,11 @@ interface UploadStats {
   failedPageNumbers: number[];
 }
 
-const ImprovedFileUpload: React.FC = () => {
+interface ImprovedFileUploadProps {
+  onUploadSuccess?: () => void;
+}
+
+const ImprovedFileUpload: React.FC<ImprovedFileUploadProps> = ({ onUploadSuccess }) => {
   const [file, setFile] = useState<File | null>(null);
   const [fileName, setFileName] = useState('');
   const [fileDescription, setFileDescription] = useState('');
@@ -167,6 +171,9 @@ const ImprovedFileUpload: React.FC = () => {
           title: 'הצלחה', 
           description: `הקובץ הועלה בהצלחה עם ${stats.successfulPages} עמודים` 
         });
+        if (onUploadSuccess) {
+          onUploadSuccess();
+        }
         // Reset form
         setFile(null); 
         setFileName(''); 

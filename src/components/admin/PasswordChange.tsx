@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Key } from 'lucide-react';
+import { getAuth, updatePassword, EmailAuthProvider, reauthenticateWithCredential } from 'firebase/auth';
 
 const PasswordChange: React.FC = () => {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -13,30 +14,45 @@ const PasswordChange: React.FC = () => {
   const [message, setMessage] = useState('');
   const [isSuccess, setIsSuccess] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+    setMessage('');
+    setIsSuccess(false);
+
     if (newPassword !== confirmPassword) {
       setMessage('הסיסמאות החדשות אינן תואמות');
-      setIsSuccess(false);
       return;
     }
 
-    if (newPassword.length < 4) {
-      setMessage('הסיסמה החדשה חייבת להכיל לפחות 4 תווים');
-      setIsSuccess(false);
+    if (newPassword.length < 6) {
+      setMessage('הסיסמה החדשה חייבת להכיל לפחות 6 תווים');
       return;
     }
 
-    // Here you would typically make an API call to change the password
-    // For now, we'll just simulate success
-    setMessage('הסיסמה שונתה בהצלחה');
-    setIsSuccess(true);
-    
-    // Clear form
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
+    const auth = getAuth();
+    const user = auth.currentUser;
+
+    if (user && user.email) {
+      const credential = EmailAuthProvider.credential(user.email, currentPassword);
+      try {
+        await reauthenticateWithCredential(user, credential);
+        await updatePassword(user, newPassword);
+        setMessage('הסיסמה שונתה בהצלחה');
+        setIsSuccess(true);
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+      } catch (error) {
+        console.error('Error changing password:', error);
+        if (error.code === 'auth/wrong-password') {
+          setMessage('הסיסמה הנוכחית שגויה');
+        } else {
+          setMessage('אירעה שגיאה בעת שינוי הסיסמה');
+        }
+      }
+    } else {
+      setMessage('לא ניתן למצוא משתמש מחובר');
+    }
   };
 
   return (

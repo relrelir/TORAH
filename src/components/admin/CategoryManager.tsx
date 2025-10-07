@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, Dialog
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Plus, Edit, Trash2 } from 'lucide-react';
 import { useCategories, Category } from '@/hooks/useCategories';
-import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc } from 'firebase/firestore';
+import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, query, where, getDocs, writeBatch } from 'firebase/firestore';
 import { app } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 
@@ -33,17 +33,18 @@ const CategoryManager: React.FC = () => {
   // };
 
   const handleAddCategory = async () => {
-    if (!newCategory.name.trim()) {
+    const trimmedName = newCategory.name.trim();
+    if (!trimmedName) {
       toast({ title: 'שגיאה', description: 'שם הקטגוריה נדרש', variant: 'destructive' });
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const slug = newCategory.name.toLowerCase().replace(/\s+/g, '-');
+      const slug = trimmedName.toLowerCase().replace(/\s+/g, '-');
       const categoriesCollection = collection(db, 'categories');
       await addDoc(categoriesCollection, {
-        name: newCategory.name,
+        name: trimmedName,
         slug,
         description: newCategory.description || null,
         is_active: true
@@ -63,22 +64,35 @@ const CategoryManager: React.FC = () => {
   };
 
   const handleEditCategory = async () => {
-    if (!editingCategory || !editCategory.name.trim()) {
+    const trimmedName = editCategory.name.trim();
+    if (!editingCategory || !trimmedName) {
       toast({ title: 'שגיאה', description: 'שם הקטגוריה נדרש', variant: 'destructive' });
       return;
     }
 
     setIsSubmitting(true);
     try {
-      const slug = editCategory.name.toLowerCase().replace(/\s+/g, '-');
+      const slug = trimmedName.toLowerCase().replace(/\s+/g, '-');
       const categoryDoc = doc(db, 'categories', editingCategory.id);
       await updateDoc(categoryDoc, {
-        name: editCategory.name,
+        name: trimmedName,
         slug,
         description: editCategory.description || null
       });
 
-      // await updateFilesConstraint(editCategory.name);
+      const oldCategoryName = editingCategory.name;
+      const newCategoryName = editCategory.name;
+
+      if (oldCategoryName !== newCategoryName) {
+        const filesCollection = collection(db, 'files');
+        const q = query(filesCollection, where('category', '==', oldCategoryName));
+        const querySnapshot = await getDocs(q);
+        const batch = writeBatch(db);
+        querySnapshot.docs.forEach(doc => {
+          batch.update(doc.ref, { category: newCategoryName });
+        });
+        await batch.commit();
+      }
 
       toast({ title: 'הצלחה', description: 'הקטגוריה עודכנה בהצלחה' });
       setIsEditDialogOpen(false);
